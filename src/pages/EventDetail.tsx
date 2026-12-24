@@ -1,4 +1,5 @@
 import { evidenceLabel } from '@/lib/evidenceLabel';
+import { resolveEventLocation, serializeJsonLd } from '@/lib/eventStructuredData';
 import { useParams, Link } from 'react-router-dom';
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
@@ -23,7 +24,7 @@ const SITE_ORIGIN = 'https://findawalkon.com';
 
 export default function EventDetail() {
   const { id } = useParams<{ id: string }>();
-  const { data: event, isLoading } = useEventById(id);
+  const { data: event, isLoading, isError, refetch } = useEventById(id);
   const { data: venueDetails } = useVenueDetails();
   const [flagOpen, setFlagOpen] = useState(false);
 
@@ -35,6 +36,27 @@ export default function EventDetail() {
           <Skeleton className="h-64 w-full" />
         </div>
       </div>
+    );
+  }
+
+  if (isError && !event) {
+    // A transient network or catalogue failure is not evidence that this URL was removed.
+    return (
+      <>
+        <RouteHead
+          title="Event temporarily unavailable"
+          description="Event details are temporarily unavailable. Please try again shortly."
+          path={`/events/${id ?? ''}`}
+        />
+        <div className="min-h-dvh bg-background flex items-center justify-center">
+          <div className="text-center">
+            <AlertCircle className="w-16 h-16 text-muted-foreground mx-auto mb-4" />
+            <h1 className="text-xl font-display text-foreground mb-2">Event temporarily unavailable</h1>
+            <Button onClick={() => void refetch()}>Try again</Button>
+            <Button asChild variant="outline"><Link to="/">Back to events</Link></Button>
+          </div>
+        </div>
+      </>
     );
   }
 
@@ -74,23 +96,9 @@ export default function EventDetail() {
 
   const venue = venueDetails?.get(event.venue_name) ?? null;
 
-  const locationSchema: Record<string, unknown> = {
-    '@type': 'Place',
-    name: event.venue_name,
-  };
-  if (event.venue_location) {
-    locationSchema.address = {
-      '@type': 'PostalAddress',
-      addressLocality: event.venue_location,
-    };
-  }
-  if (venue?.latitude != null && venue?.longitude != null) {
-    locationSchema.geo = {
-      '@type': 'GeoCoordinates',
-      latitude: venue.latitude,
-      longitude: venue.longitude,
-    };
-  }
+  const eventLocation = resolveEventLocation(event, venue);
+  // Keep the precise address used in JSON-LD visible on the matching leaf page.
+  const displayLocation = eventLocation?.addressText || event.venue_location;
 
   const organizerSchema: Record<string, unknown> = {
     '@type': 'Organization',
@@ -99,37 +107,6 @@ export default function EventDetail() {
   if (venue?.website) {
     organizerSchema.url = venue.website;
   }
-
-  // Performer = the host venue running the walk-on. Schema.org allows
-  // Organization / PerformingGroup as performer; we use Organization since
-  // these are sites hosting the play rather than named acts.
-  const performerSchema: Record<string, unknown> = {
-    '@type': 'Organization',
-    name: event.venue_name,
-    ...(venue?.website ? { url: venue.website } : {}),
-    ...(venue?.latitude != null && venue?.longitude != null
-      ? {
-          location: {
-            '@type': 'Place',
-            name: event.venue_name,
-            ...(event.venue_location
-              ? {
-                  address: {
-                    '@type': 'PostalAddress',
-                    addressLocality: event.venue_location,
-                    addressCountry: 'GB',
-                  },
-                }
-              : {}),
-            geo: {
-              '@type': 'GeoCoordinates',
-              latitude: venue.latitude,
-              longitude: venue.longitude,
-            },
-          },
-        }
-      : {}),
-  };
 
   let extractedPrice: string | undefined;
   const priceMatch = event.price_info?.match(/£\s*(\d+(?:\.\d+)?)/);
@@ -161,7 +138,7 @@ export default function EventDetail() {
       }
     : undefined;
 
-  const eventSchema = {
+  const eventSchema = eventLocation ? {
     '@context': 'https://schema.org',
     '@type': 'Event',
     name: event.title,
@@ -174,12 +151,11 @@ export default function EventDetail() {
     inLanguage: 'en-GB',
     isAccessibleForFree: isFree,
     url: canonicalUrl,
-    location: locationSchema,
+    location: eventLocation.schema,
     organizer: organizerSchema,
-    performer: performerSchema,
     about: { '@type': 'Thing', name: 'Paintball' },
     ...(offersSchema ? { offers: offersSchema } : {}),
-  };
+  } : null;
 
   const breadcrumbSchema = {
     '@context': 'https://schema.org',
@@ -231,7 +207,7 @@ export default function EventDetail() {
         ogImageHeight={630}
         twitterImageAlt={`${event.title} at ${event.venue_name} on ${format(eventDate, 'd MMM yyyy')}`}
       >
-        <script type="application/ld+json">{JSON.stringify(eventSchema)}</script>
+        {eventSchema && <script type="application/ld+json">{serializeJsonLd(eventSchema)}</script>}
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
       </RouteHead>
 
@@ -249,7 +225,7 @@ export default function EventDetail() {
               {event.title}
             </h1>
             <p className="text-muted-foreground mt-2">
-              {event.venue_name}{event.venue_location && `, ${event.venue_location}`}
+              {event.venue_name}{displayLocation && `, ${displayLocation}`}
             </p>
           </div>
         </header>
@@ -289,14 +265,14 @@ export default function EventDetail() {
               ) : (
                 event.venue_name
               )}
-              {event.venue_location && `, ${event.venue_location}`}
+              {displayLocation && `, ${displayLocation}`}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="ghost" size="sm" className="text-primary hover:text-primary/80 gap-1" asChild>
               <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.venue_name + (event.venue_location ? ', ' + event.venue_location : ''))}`}
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.venue_name + (displayLocation ? ', ' + displayLocation : ''))}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link, useParams, Navigate } from 'react-router-dom';
 import { ArrowLeft, MapPin, CalendarDays, ExternalLink } from 'lucide-react';
 import { format, parseISO, isBefore, startOfDay } from 'date-fns';
+import { buildEventItemList, serializeJsonLd } from '@/lib/eventStructuredData';
 import { RouteHead } from '@/components/RouteHead';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -81,18 +82,7 @@ function Content({ region }: { region: NonNullable<ReturnType<typeof getRegionBy
     ],
   };
 
-  const itemListSchema = upcoming.length
-    ? {
-        '@context': 'https://schema.org',
-        '@type': 'ItemList',
-        name: `Upcoming paintball events in ${region.name}`,
-        itemListElement: upcoming.slice(0, 20).map((e, i) => ({
-          '@type': 'ListItem',
-          position: i + 1,
-          url: `${SITE_ORIGIN}/events/${e.id}`,
-        })),
-      }
-    : null;
+  const itemListSchema = buildEventItemList(upcoming.slice(0, 20), `Upcoming paintball events in ${region.name}`);
 
   const faqSchema = {
     '@context': 'https://schema.org',
@@ -133,7 +123,7 @@ function Content({ region }: { region: NonNullable<ReturnType<typeof getRegionBy
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
         <script type="application/ld+json">{JSON.stringify(faqSchema)}</script>
         {itemListSchema && (
-          <script type="application/ld+json">{JSON.stringify(itemListSchema)}</script>
+          <script type="application/ld+json">{serializeJsonLd(itemListSchema)}</script>
         )}
       </RouteHead>
 

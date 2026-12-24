@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link, useParams, Navigate } from 'react-router-dom';
 import { ArrowLeft, MapPin, CalendarDays, ExternalLink } from 'lucide-react';
 import { parseISO, isBefore, startOfDay } from 'date-fns';
+import { buildEventItemList, serializeJsonLd } from '@/lib/eventStructuredData';
 import { RouteHead } from '@/components/RouteHead';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -79,6 +80,8 @@ function Content({ city }: { city: NonNullable<ReturnType<typeof getCityBySlug>>
     ],
   };
 
+  const itemListSchema = buildEventItemList(upcoming.slice(0, 20), `Upcoming paintball events near ${city.name}`);
+
   const faqSchema = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -125,6 +128,7 @@ function Content({ city }: { city: NonNullable<ReturnType<typeof getCityBySlug>>
       <RouteHead title={title} titleFull description={description} path={path}>
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
         <script type="application/ld+json">{JSON.stringify(faqSchema)}</script>
+        {itemListSchema && <script type="application/ld+json">{serializeJsonLd(itemListSchema)}</script>}
       </RouteHead>
 
       <div className="min-h-dvh bg-background">

@@ -2,7 +2,8 @@
 // Discovers routes from src/App.tsx automatically, excludes /reset-password and /admin/*,
 // and expands dynamic params by fetching from Supabase.
 
-import { readFileSync, writeFileSync } from "fs";
+import { readFileSync } from "fs";
+import { fetchCompleteCatalogue, replaceSitemapAfterReads } from "./sitemap-catalogue.ts";
 import { resolve } from "path";
 
 const BASE_URL = "https://findawalkon.com";
@@ -41,87 +42,51 @@ function discoverStaticRoutes(): string[] {
   return [...new Set(paths)];
 }
 
+function lastmod(value: unknown): string | undefined {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)
+    ? value.slice(0, 10)
+    : undefined;
+}
+
+const catalogue = { endpoint: SUPABASE_URL, key: SUPABASE_ANON_KEY };
+
 async function fetchTeams(): Promise<SitemapEntry[]> {
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/teams?select=id,updated_at`, {
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      },
-    });
-    if (!res.ok) {
-      console.warn(`sitemap: failed to fetch teams (${res.status})`);
-      return [];
-    }
-    const rows: Array<{ id: string; updated_at?: string }> = await res.json();
-    return rows.map((t) => ({
-      path: `/teams/${t.id}`,
-      lastmod: t.updated_at ? t.updated_at.split("T")[0] : undefined,
-      changefreq: "weekly",
-      priority: "0.6",
-    }));
-  } catch (e) {
-    console.warn("sitemap: error fetching teams", e);
-    return [];
-  }
+  const rows = await fetchCompleteCatalogue({
+    ...catalogue, table: "teams", params: { select: "id,updated_at" }, sortKey: "id",
+  });
+  return rows.map(t => ({
+    path: `/teams/${t.id}`, lastmod: lastmod(t.updated_at),
+    changefreq: "weekly", priority: "0.6",
+  }));
 }
 
 async function fetchEvents(): Promise<SitemapEntry[]> {
-  try {
-    // Only include events from today onwards to keep the sitemap focused on indexable upcoming pages.
-    const today = new Date().toISOString().split("T")[0];
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/events?select=id,updated_at,event_date&event_date=gte.${today}&verification_status=neq.quarantined`,
-      {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        },
-      },
-    );
-    if (!res.ok) {
-      console.warn(`sitemap: failed to fetch events (${res.status})`);
-      return [];
-    }
-    const rows: Array<{ id: string; updated_at?: string }> = await res.json();
-    return rows.map((e) => ({
-      path: `/events/${e.id}`,
-      lastmod: e.updated_at ? e.updated_at.split("T")[0] : undefined,
-      changefreq: "weekly",
-      priority: "0.7",
-    }));
-  } catch (e) {
-    console.warn("sitemap: error fetching events", e);
-    return [];
-  }
+  // Match the public event listing filter and use UK local calendar date, including today.
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+  const rows = await fetchCompleteCatalogue({
+    ...catalogue, table: "events", sortKey: "id", params: {
+      select: "id,updated_at,event_date",
+      event_date: `gte.${today}`,
+      verification_status: "neq.quarantined",
+    },
+  });
+  return rows.map(e => ({
+    path: `/events/${e.id}`, lastmod: lastmod(e.updated_at),
+    changefreq: "weekly", priority: "0.7",
+  }));
 }
 
 async function fetchVenues(): Promise<SitemapEntry[]> {
-  try {
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/venues?select=slug,created_at&slug=not.is.null`,
-      {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        },
-      },
-    );
-    if (!res.ok) {
-      console.warn(`sitemap: failed to fetch venues (${res.status})`);
-      return [];
-    }
-    const rows: Array<{ slug: string; created_at?: string }> = await res.json();
-    return rows.map((v) => ({
-      path: `/venues/${v.slug}`,
-      lastmod: v.created_at ? v.created_at.split("T")[0] : undefined,
-      changefreq: "weekly",
-      priority: "0.6",
-    }));
-  } catch (e) {
-    console.warn("sitemap: error fetching venues", e);
-    return [];
-  }
+  const rows = await fetchCompleteCatalogue({
+    ...catalogue, table: "venues", sortKey: "slug",
+    params: { select: "slug,created_at", slug: "not.is.null" },
+  });
+  return rows.map(v => ({
+    path: `/venues/${v.slug}`, lastmod: lastmod(v.created_at),
+    changefreq: "weekly", priority: "0.6",
+  }));
 }
 
 function generateSitemap(entries: SitemapEntry[]) {
@@ -177,10 +142,20 @@ function generateSitemap(entries: SitemapEntry[]) {
     priority: "0.8",
   }));
 
-  const teams = await fetchTeams();
-  const events = await fetchEvents();
-  const venues = await fetchVenues();
-  const entries = [...staticEntries, ...regionEntries, ...cityEntries, ...teams, ...events, ...venues];
-  writeFileSync(resolve("public/sitemap.xml"), generateSitemap(entries));
-  console.log(`sitemap.xml written (${entries.length} entries)`);
-})();
+  const output = resolve("public/sitemap.xml");
+  let count = 0;
+  await replaceSitemapAfterReads(output, async () => {
+    const teams = await fetchTeams();
+    const events = await fetchEvents();
+    const venues = await fetchVenues();
+    const entries = [...staticEntries, ...regionEntries, ...cityEntries, ...teams, ...events, ...venues];
+    if (entries.length > 50_000) throw new Error("sitemap: too many entries for one sitemap");
+    count = entries.length;
+    console.log(`sitemap: confirmed public rows — teams ${teams.length}, events ${events.length}, venues ${venues.length}`);
+    return generateSitemap(entries);
+  });
+  console.log(`sitemap.xml written (${count} entries)`);
+})().catch(error => {
+  console.error("Sitemap refresh failed; existing sitemap was not replaced.", error);
+  process.exitCode = 1;
+});

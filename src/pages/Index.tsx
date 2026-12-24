@@ -26,6 +26,7 @@ import { ALL_REGIONS } from '@/lib/regions';
 import { Link } from 'react-router-dom';
 import { useEventFiltersUrl } from '@/hooks/useEventFiltersUrl';
 import { parseISO, startOfDay } from 'date-fns';
+import { buildEventItemList, serializeJsonLd } from '@/lib/eventStructuredData';
 
 
 export default function Index() {
@@ -104,46 +105,11 @@ export default function Index() {
 
   const eventListJsonLd = useMemo(() => {
     const today = startOfDay(new Date());
-    const upcoming = (events ?? [])
+    const upcoming = displayedEvents
       .filter((e) => startOfDay(parseISO(e.event_date)) >= today)
       .slice(0, 20);
-    if (upcoming.length === 0) return null;
-    return {
-      '@context': 'https://schema.org',
-      '@type': 'ItemList',
-      itemListElement: upcoming.map((e, i) => ({
-        '@type': 'ListItem',
-        position: i + 1,
-        item: {
-          '@type': 'Event',
-          name: e.title,
-          startDate: e.start_time ? `${e.event_date}T${e.start_time}` : e.event_date,
-          endDate: e.end_time ? `${e.event_date}T${e.end_time}` : undefined,
-          eventStatus: 'https://schema.org/EventScheduled',
-          eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-          description: e.description ?? undefined,
-          image: e.image_url ?? undefined,
-          url: e.booking_url ?? `https://findawalkon.com/`,
-          location: {
-            '@type': 'Place',
-            name: e.venue_name,
-            address: e.venue_location ?? undefined,
-          },
-          organizer: { '@type': 'Organization', name: e.venue_name },
-          ...(e.price_info
-            ? {
-                offers: {
-                  '@type': 'Offer',
-                  description: e.price_info,
-                  availability: 'https://schema.org/InStock',
-                  url: e.booking_url ?? undefined,
-                },
-              }
-            : {}),
-        },
-      })),
-    };
-  }, [events]);
+    return buildEventItemList(upcoming, 'Upcoming UK paintball events');
+  }, [displayedEvents]);
 
   const faqJsonLd = useMemo(
     () => ({
@@ -210,7 +176,7 @@ export default function Index() {
           />
         )}
         {eventListJsonLd && (
-          <script type="application/ld+json">{JSON.stringify(eventListJsonLd)}</script>
+          <script type="application/ld+json">{serializeJsonLd(eventListJsonLd)}</script>
         )}
         <script type="application/ld+json">{JSON.stringify(faqJsonLd)}</script>
       </RouteHead>

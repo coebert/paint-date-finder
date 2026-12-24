@@ -50,7 +50,9 @@ export function EventCard({ event, onEdit, distanceMiles }: EventCardProps) {
               })()}
               <EventSourceBadge sourceUrl={event.source_url} compact />
             </div>
-            <h3 className="font-display text-xl text-foreground truncate">{event.title}</h3>
+            <h3 className="font-display text-xl text-foreground truncate">
+              <Link to={`/events/${event.id}`} className="hover:text-accent hover:underline">{event.title}</Link>
+            </h3>
           </div>
           {/* Only show edit button to admins */}
           {isAdmin && onEdit && (
