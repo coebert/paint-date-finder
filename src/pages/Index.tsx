@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { useState, useCallback, useMemo } from 'react';
 import { RouteHead } from '@/components/RouteHead';
+import { buildEventLinkListJsonLd } from '@/lib/eventJsonLd';
 import { useEvents, useVenues } from '@/hooks/useEvents';
 import { useRegions } from '@/hooks/useRegions';
 import { PaintballEvent } from '@/types/events';
@@ -107,42 +108,7 @@ export default function Index() {
     const upcoming = (events ?? [])
       .filter((e) => startOfDay(parseISO(e.event_date)) >= today)
       .slice(0, 20);
-    if (upcoming.length === 0) return null;
-    return {
-      '@context': 'https://schema.org',
-      '@type': 'ItemList',
-      itemListElement: upcoming.map((e, i) => ({
-        '@type': 'ListItem',
-        position: i + 1,
-        item: {
-          '@type': 'Event',
-          name: e.title,
-          startDate: e.start_time ? `${e.event_date}T${e.start_time}` : e.event_date,
-          endDate: e.end_time ? `${e.event_date}T${e.end_time}` : undefined,
-          eventStatus: 'https://schema.org/EventScheduled',
-          eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-          description: e.description ?? undefined,
-          image: e.image_url ?? undefined,
-          url: e.booking_url ?? `https://findawalkon.com/`,
-          location: {
-            '@type': 'Place',
-            name: e.venue_name,
-            address: e.venue_location ?? undefined,
-          },
-          organizer: { '@type': 'Organization', name: e.venue_name },
-          ...(e.price_info
-            ? {
-                offers: {
-                  '@type': 'Offer',
-                  description: e.price_info,
-                  availability: 'https://schema.org/InStock',
-                  url: e.booking_url ?? undefined,
-                },
-              }
-            : {}),
-        },
-      })),
-    };
+    return buildEventLinkListJsonLd(upcoming, 'https://findawalkon.com', 'Upcoming UK paintball events');
   }, [events]);
 
   const faqJsonLd = useMemo(

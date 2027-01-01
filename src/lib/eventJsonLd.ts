@@ -1,6 +1,7 @@
 import type { PaintballEvent } from '@/types/events';
 import { EVENT_TYPE_LABELS } from '@/types/events';
-import type { ResolvedEventAddress } from './eventAddress';
+import { resolveEventAddress } from './eventAddress';
+import { VERIFIED_VENUE_ADDRESSES, type VerifiedVenueAddress } from './verifiedVenueAddresses';
 
 interface VenueInfo {
   website?: string | null;
@@ -8,16 +9,24 @@ interface VenueInfo {
   longitude?: number | null;
 }
 
+/** Evidence states in which an event must not be advertised to search engines. */
+const WITHHELD_STATUSES = new Set(['quarantined', 'contradicted', 'stale', 'unavailable']);
+
 /**
- * Event structured data for an event page, or null when there is no verified
- * address: an Event without a valid location.address is never emitted.
+ * The ONLY place Event structured data is built. It resolves the address
+ * itself, so a caller cannot pass in an unverified one. Returns null when the
+ * event has no verified address, its evidence is stale/contradicted/hidden,
+ * or its date is not a real date.
  */
 export function buildEventJsonLd(
   event: PaintballEvent,
   venue: VenueInfo | null,
-  address: ResolvedEventAddress | null,
   canonicalUrl: string,
+  registry: VerifiedVenueAddress[] = VERIFIED_VENUE_ADDRESSES,
 ): Record<string, unknown> | null {
+  if (WITHHELD_STATUSES.has(event.verification_status)) return null;
+  if (!event.title?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(event.event_date ?? '') || Number.isNaN(Date.parse(event.event_date))) return null;
+  const address = resolveEventAddress(event, registry);
   if (!address) return null;
   const website = venue?.website ?? null;
 
@@ -73,5 +82,28 @@ export function buildEventJsonLd(
     performer: host,
     about: { '@type': 'Thing', name: 'Paintball' },
     ...(offers ? { offers } : {}),
+  };
+}
+
+/**
+ * Listing pages (home, regions) link to event pages with a plain ItemList.
+ * Full Event objects live only on each event's own page.
+ */
+export function buildEventLinkListJsonLd(
+  events: Array<Pick<PaintballEvent, 'id' | 'title'>>,
+  siteOrigin: string,
+  name?: string,
+): Record<string, unknown> | null {
+  if (events.length === 0) return null;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    ...(name ? { name } : {}),
+    itemListElement: events.map((e, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      url: `${siteOrigin}/events/${e.id}`,
+      name: e.title,
+    })),
   };
 }

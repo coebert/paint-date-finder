@@ -101,7 +101,7 @@ export default function EventDetail() {
   // One verified address for both the visible page and the structured data.
   const address = resolveEventAddress(event);
   const addressText = address ? formatEventAddress(address) : null;
-  const eventSchema = buildEventJsonLd(event, venue, address, canonicalUrl);
+  const eventSchema = buildEventJsonLd(event, venue, canonicalUrl);
 
   const breadcrumbSchema = {
     '@context': 'https://schema.org',

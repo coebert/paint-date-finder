@@ -14,6 +14,8 @@ interface AddressSource {
   venue_name: string;
   venue_location?: string | null;
   evidence?: unknown;
+  title?: string | null;
+  source_url?: string | null;
 }
 
 const POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/gi;
@@ -68,18 +70,46 @@ function fromEventEvidence(evidence: unknown): ResolvedEventAddress | null {
   };
 }
 
-/** Exactly one checked venue entry with provenance, or nothing. */
-function fromVenueRegistry(venueName: string, registry: VerifiedVenueAddress[]): ResolvedEventAddress | null {
-  const key = nameKey(venueName ?? '');
+/** "www.Example.co.uk/Events/x" style key for a link: host without www, plus path. */
+function linkKey(url: string | null | undefined): { host: string; full: string } | null {
+  if (!isHttpUrl(url)) return null;
+  const u = new URL(url);
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  return { host, full: `${host}${u.pathname}`.toLowerCase().replace(/\/+$/, '') };
+}
+
+const hostMatches = (host: string, official: string) => {
+  const o = official.toLowerCase().replace(/^www\./, '');
+  return host === o || host.endsWith(`.${o}`);
+};
+
+/**
+ * Exactly one checked venue entry with provenance, corroborated by the event's
+ * own source link and not contradicted by a known organiser address — or nothing.
+ */
+function fromVenueRegistry(event: AddressSource, registry: VerifiedVenueAddress[]): ResolvedEventAddress | null {
+  const key = nameKey(event.venue_name ?? '');
   if (!key) return null;
   const matches = registry.filter((v) => [v.venueName, ...(v.aliases ?? [])].some((n) => nameKey(n) === key));
   if (matches.length !== 1) return null;
   const v = matches[0];
   const postalCode = normalisePostcode(v.postalCode);
   const addressLocality = text(v.addressLocality);
-  if (!postalCode || !addressLocality || !isHttpUrl(v.sourceUrl) || !/^\d{4}-\d{2}-\d{2}$/.test(v.verifiedOn ?? '')) return null;
+  const streetAddress = text(v.streetAddress);
+  if (!postalCode || !addressLocality || !streetAddress || !isHttpUrl(v.sourceUrl) || !/^\d{4}-\d{2}-\d{2}$/.test(v.verifiedOn ?? '')) return null;
+
+  // The event itself must be sourced from the venue/organiser's official site.
+  const source = linkKey(event.source_url);
+  if (!source || !(v.officialHosts ?? []).some((h) => hostMatches(source.host, h))) return null;
+
+  // A known organiser page gives a different address for this event: do not choose between them.
+  const contradicted = (v.conflicts ?? []).some(
+    (c) => c.titlePattern.test(event.title ?? '') || source.full.startsWith(c.sourceMatch.toLowerCase()),
+  );
+  if (contradicted) return null;
+
   return {
-    streetAddress: text(v.streetAddress),
+    streetAddress,
     addressLocality,
     addressRegion: text(v.addressRegion),
     postalCode,
@@ -97,7 +127,7 @@ export function resolveEventAddress(
   event: AddressSource,
   registry: VerifiedVenueAddress[] = VERIFIED_VENUE_ADDRESSES,
 ): ResolvedEventAddress | null {
-  const resolved = fromEventEvidence(event.evidence) ?? fromVenueRegistry(event.venue_name, registry);
+  const resolved = fromEventEvidence(event.evidence) ?? fromVenueRegistry(event, registry);
   if (!resolved) return null;
   const listed = extractPostcodes(event.venue_location);
   if (listed.length > 0 && !listed.every((p) => p === resolved.postalCode)) return null;

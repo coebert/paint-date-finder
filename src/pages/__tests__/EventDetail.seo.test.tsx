@@ -81,6 +81,26 @@ describe('EventDetail SEO', () => {
     if (listed) expect(screen.getAllByText(new RegExp(listed)).length).toBeGreaterThan(0);
   });
 
+  it('emits one Event schema for a checked venue and shows that same address', async () => {
+    state.result = { data: { ...baseEvent, venue_name: 'Mayhem Paintball', venue_location: 'Essex', source_url: 'https://www.mayhempaintball.co.uk/book/category/51' } };
+    show();
+    await waitFor(() => expect(eventSchemas()).toHaveLength(1));
+    expect(eventSchemas()[0].location.address).toMatchObject({ streetAddress: 'Pryors Farm, Patch Park', addressLocality: 'Abridge', postalCode: 'RM4 1AA' });
+    expect(screen.getByText(/Pryors Farm, Patch Park, Abridge, Essex, RM4 1AA/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['organiser gives a different address (Going Postal at NPF)', { title: "Going Postal's Red V Blues", venue_name: 'NPF Bassetts Pole', source_url: 'https://www.tickettailor.com/events/goingpostalpaintball' }],
+    ['a similarly named but different venue', { venue_name: 'Mayhem Paintball Office', source_url: 'https://www.mayhempaintball.co.uk/x' }],
+    ['a stale listing', { venue_name: 'Mayhem Paintball', source_url: 'https://www.mayhempaintball.co.uk/x', verification_status: 'stale' }],
+  ])('emits no Event schema when %s', async (_label, over) => {
+    state.result = { data: { ...baseEvent, ...over } };
+    show();
+    await waitFor(() => expect(robots()).toBe('index,follow'));
+    expect(eventSchemas()).toHaveLength(0);
+    expect(document.head.innerHTML).not.toMatch(/B75 5SA|B78 2BU|RM4 1AA/);
+  });
+
   it('marks a missing event as not found with noindex,follow', async () => {
     state.result = { data: null };
     show();
