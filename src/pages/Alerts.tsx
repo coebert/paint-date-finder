@@ -4,6 +4,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { InfoPage } from '@/components/InfoPage';
+import { PRIVATE_ROBOTS } from '@/lib/privateRoutes';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -112,7 +113,7 @@ export default function Alerts() {
   };
 
   return (
-    <InfoPage title="Event Alerts" description="Get notified when new walk-on games near you or CPPS round dates are added.">
+    <InfoPage title="Event Alerts" description="Get notified when new walk-on games near you or CPPS round dates are added." robots={PRIVATE_ROBOTS}>
       {!native ? (
         <p>Alerts work in the Find A Walk-On iPhone app. Download it to be notified when new walk-ons near you or CPPS round dates are added.</p>
       ) : !prefs.enabled ? (

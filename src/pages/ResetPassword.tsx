@@ -25,7 +25,7 @@ const ResetPasswordHead = () => (
     title="Reset password"
     description="Set a new password for your Find A Walk-On account to regain access to UK paintball events and team tools."
     path="/reset-password"
-    robots="noindex,nofollow"
+    robots="noindex,follow"
   />
 );
 

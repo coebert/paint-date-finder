@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { RouteHead } from '@/components/RouteHead';
 
-export function InfoPage({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+export function InfoPage({ title, description, robots, children }: { title: string; description: string; robots?: string; children: ReactNode }) {
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <RouteHead title={title} description={description} />
+      <RouteHead title={title} description={description} robots={robots} />
       <main className="container max-w-2xl py-8 space-y-6">
         <Link to="/" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground min-h-11">
           <ArrowLeft className="h-4 w-4" /> Back to events

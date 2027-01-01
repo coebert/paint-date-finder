@@ -1,9 +1,10 @@
 // Runs before `vite dev` and `vite build` (predev/prebuild hooks); writes public/sitemap.xml.
-// Discovers routes from src/App.tsx automatically, excludes /reset-password and /admin/*,
+// Discovers routes from src/App.tsx automatically, excludes private routes (src/lib/privateRoutes.ts),
 // and expands dynamic params by fetching from Supabase.
 
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
+import { PRIVATE_ROUTE_PATHS, isPrivatePath } from "../src/lib/privateRoutes";
 
 const BASE_URL = "https://findawalkon.com";
 const SUPABASE_URL = "https://jsibyruejumcpldutyqg.supabase.co";
@@ -17,12 +18,12 @@ interface SitemapEntry {
   priority?: string;
 }
 
-const EXCLUDED_PATHS = new Set(["/reset-password", "/submissions"]);
+const EXCLUDED_PATHS = new Set<string>(PRIVATE_ROUTE_PATHS);
 
 function isExcluded(path: string): boolean {
   if (EXCLUDED_PATHS.has(path)) return true;
   if (path === "*") return true;
-  if (path.startsWith("/admin")) return true;
+  if (isPrivatePath(path)) return true;
   return false;
 }
 

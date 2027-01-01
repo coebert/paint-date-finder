@@ -28,6 +28,7 @@ const Support = lazy(() => import("./pages/Support"));
 const Account = lazy(() => import("./pages/Account"));
 const Alerts = lazy(() => import("./pages/Alerts"));
 import { NativeAlertTaps } from "./components/NativeAlertTaps";
+import { PrivateRouteRobots } from "./components/PrivateRouteRobots";
 
 // Admin routes — split into their own chunk so normal visitors never download them.
 const AdminOverview = lazy(() => import("./pages/admin/AdminOverview"));
@@ -88,6 +89,7 @@ const App = () => (
       <Sonner />
       <BrowserRouter>
         <NativeAlertTaps />
+        <PrivateRouteRobots />
         <Suspense fallback={<RouteFallback />}>
           <RouteTransition>
           <Routes>

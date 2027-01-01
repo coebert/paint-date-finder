@@ -11,3 +11,5 @@
 - 3D (react-three) views render inside `WebGLGuard` so missing/lost WebGL shows a fallback instead of blanking the app.
 - `ensure-admin` is read-only: admin status comes only from an existing `user_roles` grant for a verified auth user id; nothing is ever granted by email match — new admins are added manually by an existing admin.
 - Public callers may read only `id, event_id, is_resolved` on `event_flags`; report text, reasons and suggested dates are read only through the admin-checked `get_admin_event_flags` RPC, so guests see markers but never report contents.
+- `src/lib/privateRoutes.ts` is the single list of private routes: they emit `noindex,follow` (route-level via `PrivateRouteRobots`, so also while loading/signed out), are excluded from the sitemap, and are never disallowed in robots.txt — a blocked page can't show its noindex.
+- Event JSON-LD is built only by `buildEventJsonLd` with an address from `resolveEventAddress` (verified structured event address, else one uniquely matched entry in `verifiedVenueAddresses.ts` with provenance, no conflicting postcode); no verified address means no Event schema, and the page shows that same address.

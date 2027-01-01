@@ -6,7 +6,7 @@
 //   - a public, indexable route exists in App.tsx but is not in the sitemap
 //   - a route was removed from App.tsx but still appears in the sitemap (stale)
 //   - robots.txt missing, or missing the `Sitemap:` directive
-//   - robots.txt missing Disallow rules for /admin/ or /reset-password
+//   - robots.txt disallowing a private route (its noindex tag would never be seen)
 //   - <loc> URLs use a host other than the configured BASE_URL
 //
 // Warnings (printed but non-fatal):
@@ -16,17 +16,18 @@
 
 import { readFileSync, existsSync } from "fs";
 import { resolve } from "path";
+import { PRIVATE_ROUTE_PATHS, isPrivatePath } from "../src/lib/privateRoutes";
 
 const BASE_URL = "https://findawalkon.com";
 const SITEMAP_PATH = resolve("public/sitemap.xml");
 const ROBOTS_PATH = resolve("public/robots.txt");
 const APP_PATH = resolve("src/App.tsx");
 
-const EXCLUDED_PATHS = new Set(["/reset-password", "/submissions"]);
+const EXCLUDED_PATHS = new Set<string>(PRIVATE_ROUTE_PATHS);
 function isExcluded(path: string): boolean {
   if (EXCLUDED_PATHS.has(path)) return true;
   if (path === "*") return true;
-  if (path.startsWith("/admin")) return true;
+  if (isPrivatePath(path)) return true;
   return false;
 }
 
@@ -98,8 +99,8 @@ for (const p of [...EXCLUDED_PATHS]) {
   }
 }
 for (const p of sitemapPaths) {
-  if (p.startsWith("/admin")) {
-    errors.push(`Sitemap contains admin path '${p}' — admin routes must not be indexed.`);
+  if (isPrivatePath(p)) {
+    errors.push(`Sitemap contains private path '${p}' — admin routes must not be indexed.`);
   }
 }
 
@@ -116,11 +117,11 @@ if (!existsSync(ROBOTS_PATH)) {
       errors.push(`robots.txt 'Sitemap:' points to '${sitemapLine}', expected to start with ${BASE_URL}.`);
     }
   }
-  if (!/Disallow:\s*\/admin/i.test(robots)) {
-    errors.push(`robots.txt is missing 'Disallow: /admin/' — admin pages could leak into search results.`);
-  }
-  if (!/Disallow:\s*\/reset-password/i.test(robots)) {
-    errors.push(`robots.txt is missing 'Disallow: /reset-password'.`);
+  // Private routes rely on a noindex tag, which a crawler can only see if it may fetch the page.
+  for (const m of robots.matchAll(/^Disallow:\s*(\S+)/gim)) {
+    if (isPrivatePath(m[1])) {
+      errors.push(`robots.txt disallows private route '${m[1]}' — crawlers could not see its noindex tag.`);
+    }
   }
 }
 

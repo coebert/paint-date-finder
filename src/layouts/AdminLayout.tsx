@@ -38,7 +38,7 @@ export function AdminLayout({ children, title, description }: AdminLayoutProps) 
         titleFull
         description={description || `${title} admin tools for managing the Find A Walk-On UK paintball directory.`}
         path={location.pathname}
-        robots="noindex,nofollow"
+        robots="noindex,follow"
       />
       <div className="min-h-dvh flex w-full bg-background">
         <AdminSidebar />

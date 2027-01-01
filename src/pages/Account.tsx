@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth, signOut } from '@/hooks/useAuth';
+import { PRIVATE_ROBOTS } from '@/lib/privateRoutes';
 
 export default function Account() {
   const { user, loading } = useAuth();
@@ -29,7 +30,7 @@ export default function Account() {
   };
 
   return (
-    <InfoPage title="Account" description="Manage your Find A Walk-On account.">
+    <InfoPage title="Account" description="Manage your Find A Walk-On account." robots={PRIVATE_ROBOTS}>
       {loading ? null : !user ? (
         <p>You are not signed in. Sign in from the top of the home page to manage your account.</p>
       ) : (

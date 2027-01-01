@@ -18,12 +18,17 @@ import { useVenueDetails } from '@/hooks/useVenueDetails';
 import { EVENT_TYPE_LABELS } from '@/types/events';
 import { RecapGallery } from '@/components/RecapGallery';
 import { toast } from 'sonner';
+import { resolveEventAddress, formatEventAddress } from '@/lib/eventAddress';
+import { buildEventJsonLd } from '@/lib/eventJsonLd';
 
 const SITE_ORIGIN = 'https://findawalkon.com';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default function EventDetail() {
   const { id } = useParams<{ id: string }>();
-  const { data: event, isLoading } = useEventById(id);
+  // A malformed id can never match an event: treat it as not found without asking the server.
+  const validId = id && UUID_RE.test(id) ? id : undefined;
+  const { data: event, isLoading, isError, refetch, isFetching } = useEventById(validId);
   const { data: venueDetails } = useVenueDetails();
   const [flagOpen, setFlagOpen] = useState(false);
 
@@ -35,6 +40,33 @@ export default function EventDetail() {
           <Skeleton className="h-64 w-full" />
         </div>
       </div>
+    );
+  }
+
+  // The listing could not be fetched. This is not "not found": no noindex, so a
+  // temporary fault never tells search engines to drop a real event page.
+  if (isError && !event) {
+    return (
+      <>
+        <RouteHead
+          title="Event temporarily unavailable"
+          description="This paintball event could not be loaded right now. Please try again shortly."
+          path={`/events/${validId}`}
+        />
+        <div className="min-h-dvh bg-background flex items-center justify-center">
+          <div className="text-center px-4">
+            <AlertCircle className="w-16 h-16 text-muted-foreground mx-auto mb-4" />
+            <h1 className="text-xl font-display text-foreground mb-2">We couldn't load this event</h1>
+            <p className="text-muted-foreground mb-4">Something went wrong on our side. Please try again.</p>
+            <div className="flex justify-center gap-2">
+              <Button onClick={() => refetch()} disabled={isFetching}>Try again</Button>
+              <Button asChild variant="outline">
+                <Link to="/">Back to events</Link>
+              </Button>
+            </div>
+          </div>
+        </div>
+      </>
     );
   }
 
@@ -65,121 +97,11 @@ export default function EventDetail() {
   const eventDate = parseISO(event.event_date);
   const venueWebsite = venueDetails?.get(event.venue_name)?.website ?? null;
 
-  const startDate = event.start_time
-    ? `${event.event_date}T${event.start_time}`
-    : event.event_date;
-  const endDate = event.end_time
-    ? `${event.event_date}T${event.end_time}`
-    : undefined;
-
   const venue = venueDetails?.get(event.venue_name) ?? null;
-
-  const locationSchema: Record<string, unknown> = {
-    '@type': 'Place',
-    name: event.venue_name,
-  };
-  if (event.venue_location) {
-    locationSchema.address = {
-      '@type': 'PostalAddress',
-      addressLocality: event.venue_location,
-    };
-  }
-  if (venue?.latitude != null && venue?.longitude != null) {
-    locationSchema.geo = {
-      '@type': 'GeoCoordinates',
-      latitude: venue.latitude,
-      longitude: venue.longitude,
-    };
-  }
-
-  const organizerSchema: Record<string, unknown> = {
-    '@type': 'Organization',
-    name: event.venue_name,
-  };
-  if (venue?.website) {
-    organizerSchema.url = venue.website;
-  }
-
-  // Performer = the host venue running the walk-on. Schema.org allows
-  // Organization / PerformingGroup as performer; we use Organization since
-  // these are sites hosting the play rather than named acts.
-  const performerSchema: Record<string, unknown> = {
-    '@type': 'Organization',
-    name: event.venue_name,
-    ...(venue?.website ? { url: venue.website } : {}),
-    ...(venue?.latitude != null && venue?.longitude != null
-      ? {
-          location: {
-            '@type': 'Place',
-            name: event.venue_name,
-            ...(event.venue_location
-              ? {
-                  address: {
-                    '@type': 'PostalAddress',
-                    addressLocality: event.venue_location,
-                    addressCountry: 'GB',
-                  },
-                }
-              : {}),
-            geo: {
-              '@type': 'GeoCoordinates',
-              latitude: venue.latitude,
-              longitude: venue.longitude,
-            },
-          },
-        }
-      : {}),
-  };
-
-  let extractedPrice: string | undefined;
-  const priceMatch = event.price_info?.match(/£\s*(\d+(?:\.\d+)?)/);
-  if (priceMatch) {
-    extractedPrice = priceMatch[1];
-  }
-
-  const isFree = /\bfree\b/i.test(event.price_info ?? '') ||
-    (extractedPrice !== undefined && Number(extractedPrice) === 0);
-
-  const bookingUrl = event.booking_url || venueWebsite || canonicalUrl;
-
-  const offersSchema = event.price_info || event.booking_url || venueWebsite
-    ? {
-        '@type': 'Offer',
-        availability: 'https://schema.org/InStock',
-        url: bookingUrl,
-        ...(event.price_info ? { description: event.price_info } : {}),
-        ...(extractedPrice ? { price: extractedPrice, priceCurrency: 'GBP' } : {}),
-        ...(venueWebsite
-          ? {
-              seller: {
-                '@type': 'Organization',
-                name: event.venue_name,
-                url: venueWebsite,
-              },
-            }
-          : {}),
-      }
-    : undefined;
-
-  const eventSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'Event',
-    name: event.title,
-    description: event.description ?? `${EVENT_TYPE_LABELS[event.event_type]} paintball event at ${event.venue_name}.`,
-    image: event.image_url ?? undefined,
-    startDate,
-    endDate,
-    eventStatus: 'https://schema.org/EventScheduled',
-    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-    inLanguage: 'en-GB',
-    isAccessibleForFree: isFree,
-    url: canonicalUrl,
-    location: locationSchema,
-    organizer: organizerSchema,
-    performer: performerSchema,
-    about: { '@type': 'Thing', name: 'Paintball' },
-    ...(offersSchema ? { offers: offersSchema } : {}),
-  };
+  // One verified address for both the visible page and the structured data.
+  const address = resolveEventAddress(event);
+  const addressText = address ? formatEventAddress(address) : null;
+  const eventSchema = buildEventJsonLd(event, venue, address, canonicalUrl);
 
   const breadcrumbSchema = {
     '@context': 'https://schema.org',
@@ -231,7 +153,7 @@ export default function EventDetail() {
         ogImageHeight={630}
         twitterImageAlt={`${event.title} at ${event.venue_name} on ${format(eventDate, 'd MMM yyyy')}`}
       >
-        <script type="application/ld+json">{JSON.stringify(eventSchema)}</script>
+        {eventSchema && <script type="application/ld+json">{JSON.stringify(eventSchema)}</script>}
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
       </RouteHead>
 
@@ -289,14 +211,14 @@ export default function EventDetail() {
               ) : (
                 event.venue_name
               )}
-              {event.venue_location && `, ${event.venue_location}`}
+              {addressText ? `, ${addressText}` : event.venue_location && `, ${event.venue_location}`}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="ghost" size="sm" className="text-primary hover:text-primary/80 gap-1" asChild>
               <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.venue_name + (event.venue_location ? ', ' + event.venue_location : ''))}`}
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.venue_name + (addressText ? ', ' + addressText : event.venue_location ? ', ' + event.venue_location : ''))}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
